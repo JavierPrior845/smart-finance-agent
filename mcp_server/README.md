@@ -1,33 +1,62 @@
 # 🤖 Smart Finance - Servidor MCP (Model Context Protocol)
 
-Servidor oficial de integración **Model Context Protocol (MCP)** para el Gestor de Finanzas. Permite que Agentes de Inteligencia Artificial (Claude Desktop, Cursor, Antigravity IDE, etc.) interactúen de forma segura y natural con tus finanzas personales.
+Servidor oficial de integración **Model Context Protocol (MCP)** para el Gestor de Finanzas. Permite que Agentes de Inteligencia Artificial (Claude Desktop, Cursor, Antigravity IDE, etc.) interactúen de forma segura y natural con tus finanzas personales e inversiones sin tocar directamente la base de datos.
 
 ---
 
 ## 🏗️ Arquitectura Desacoplada
 
 El servidor MCP opera como un **cliente externo de la API REST**:
-* **Cero invasión:** No se conecta directamente a la base de datos PostgreSQL ni altera los contenedores Docker en ejecución.
-* **Seguridad y Reglas de Negocio:** Todas las operaciones pasan por los endpoints de FastAPI (`http://localhost:8000/api/v1`), validando esquemas Pydantic y respetando la autenticación JWT.
+* **Cero invasión:** No se conecta directamente a PostgreSQL ni altera los contenedores Docker en ejecución.
+* **Integridad Contable Garantizada:** Todas las operaciones invocan los casos de uso reales de FastAPI (`http://localhost:8000/api/v1`), manteniendo siempre sincronizados los saldos de cuentas, recálculo de PMP en compras DCA, vectores de embedding (`pgvector`) y autenticación JWT.
 * **Transporte Estándar:** Utiliza `stdio` (entrada y salida estándar) mediante el framework `FastMCP`.
 
 ---
 
-## 🛠️ Herramientas Expuestas (Tools Catalog)
+## 🛠️ Catálogo Completo de Herramientas (27 Tools)
 
+### 1. Transacciones e Inbox
 | Herramienta | Descripción | Parámetros Clave |
 |---|---|---|
-| `create_transaction` | Registra un nuevo gasto o ingreso con resolución inteligente de nombres de cuenta y categoría. | `amount`, `description`, `is_income`, `category_name`, `account_name`, `date` |
-| `list_transactions` | Consulta movimientos contables con filtros opcionales. | `limit`, `category_name`, `account_name`, `start_date`, `end_date` |
-| `get_pending_transactions` | Lista los borradores y recibos pendientes de revisión en el Inbox. | - |
-| `confirm_pending_transaction` | Confirma y asienta un borrador del Inbox. | `transaction_id`, `category_name`, `account_name`, `amount`, `description` |
-| `list_categories` | Lista todas las categorías registradas con icono y tipo. | `category_type` ('expense' / 'income') |
-| `create_category` | Crea una nueva categoría de gastos o ingresos al vuelo. | `name`, `type`, `icon`, `color`, `default_budget_limit` |
-| `get_accounts_balance` | Consulta el saldo consolidado y desglose de todas las cuentas bancarias. | - |
-| `get_budget_status` | Evalúa el progreso y salud de los presupuestos mensuales. | - |
-| `get_monthly_report` | Genera un informe financiero mensual completo con desglose y tasa de ahorro. | `year`, `month` |
-| `compare_months` | Compara el rendimiento financiero entre dos meses con análisis delta por categoría. | `year1`, `month1`, `year2`, `month2` |
-| `get_expense_anomalies` | Lista los gastos atípicos detectados por el modelo estadístico IQR. | `limit` |
+| `create_transaction` | Registra un gasto o ingreso actualizando saldo y embeddings automáticamente. | `amount`, `description`, `is_income`, `category_name`, `account_name`, `date` |
+| `list_transactions` | Consulta movimientos con filtros combinados de texto, mes/año, cuenta, categoría y fechas. | `limit`, `search`, `month`, `year`, `category_name`, `account_name`, `start_date`, `end_date` |
+| `update_transaction` | Modifica un gasto o ingreso existente recalculando los saldos afectados. | `transaction_id`, `amount`, `description`, `is_income`, `category_name`, `account_name`, `date` |
+| `delete_transaction` | Elimina un gasto o ingreso y revierte su impacto en el saldo de la cuenta. | `transaction_id` |
+| `get_pending_transactions` | Lista borradores pendientes de revisión en el Inbox (p. ej. Telegram). | - |
+| `confirm_pending_transaction` | Confirma y asienta un borrador del Inbox pre-rellenando sus campos automáticamente. | `transaction_id`, `description`, `amount`, `is_income`, `category_name`, `account_name` |
+| `discard_pending_transaction` | Descarta un borrador pendiente del Inbox sin contabilizarlo. | `transaction_id` |
+
+### 2. Cuentas, Traspasos y Ajustes de Saldo
+| Herramienta | Descripción | Parámetros Clave |
+|---|---|---|
+| `get_accounts_balance` | Consulta todas las cuentas activas y la liquidez total consolidada. | - |
+| `transfer_between_accounts` | Traspaso neutro entre dos cuentas propias (soporta fecha histórica opcional). | `source_account_name`, `destination_account_name`, `amount`, `description`, `date` |
+| `adjust_account_balance` | Ajusta directamente el saldo (`SET`, `ADD`, `SUBTRACT`) sin computar gasto/ingreso. | `account_name`, `amount`, `mode`, `description` |
+| `create_account` | Crea una nueva cuenta bancaria, wallet, efectivo o broker (con fondeo opcional). | `name`, `account_type`, `initial_balance`, `source_account_name` |
+
+### 3. Cartera de Inversiones y DCA
+| Herramienta | Descripción | Parámetros Clave |
+|---|---|---|
+| `list_investments` | Lista la cartera con unidades, PMP, capital invertido, precio actual y PnL latente. | `only_open`, `include_live_quotes` |
+| `get_investment_quote` | Consulta cotización en tiempo real en Yahoo Finance. | `ticker` |
+| `create_investment` | Abre una nueva posición de inversión descontando el capital de la cuenta elegida. | `name`, `broker`, `asset_type`, `ticker`, `invested_amount`, `units_qty`, `average_buy_price`, `source_account_name` |
+| `buy_more_investment` | Registra una compra adicional (DCA) por nombre/ticker recalculando PMP y saldo. | `asset_query`, `total_amount`, `units`, `unit_price`, `source_account_name`, `notes` |
+| `sell_investment` | Registra venta parcial o cierre total (`sell_all=True`) e ingresa liquidez en cuenta. | `asset_query`, `units`, `unit_price`, `total_amount`, `sell_all`, `destination_account_name` |
+| `get_investment_movements` | Historial cronológico de compras DCA y ventas de un activo. | `asset_query` |
+| `sync_investments` | Sincroniza snapshots históricos diarios con Yahoo Finance. | - |
+
+### 4. Categorías, Presupuestos y Analítica
+| Herramienta | Descripción | Parámetros Clave |
+|---|---|---|
+| `list_categories` | Lista categorías activas (`expense`, `income`, `investment`). | `category_type` |
+| `create_category` | Crea una nueva categoría de gasto, ingreso o inversión. | `name`, `type`, `icon`, `color`, `default_budget_limit` |
+| `get_budget_status` | Evalúa presupuestos de gasto y metas de ingreso/inversión del mes. | `month`, `year` |
+| `set_monthly_budget` | Fija o actualiza el presupuesto o meta mensual de una categoría. | `category_name`, `monthly_limit`, `month`, `year` |
+| `get_financial_kpis` | Consulta Patrimonio Neto en tiempo real, ingresos/gastos del mes y tasa de ahorro. | - |
+| `get_monthly_report` | Informe ejecutivo mensual con ingresos, gastos, inversión, ahorro y top categorías. | `year`, `month` |
+| `compare_months` | Compara dos meses cualesquiera con análisis delta por categoría. | `year1`, `month1`, `year2`, `month2` |
+| `get_expense_anomalies` | Lista gastos atípicos detectados por el motor estadístico IQR. | `limit` |
+| `dismiss_expense_anomaly` | Descarta una alerta de gasto anómalo confirmándolo como legítimo. | `transaction_id` |
 
 ---
 
@@ -46,46 +75,23 @@ Copia la plantilla `.env.example`:
 ```bash
 cp .env.example .env
 ```
-Configura tus credenciales en `.env`:
+Configura tus credenciales o un token JWT en `.env`:
 ```env
 SMART_FINANCE_API_BASE_URL=http://localhost:8000/api/v1
 SMART_FINANCE_EMAIL=tu_usuario@ejemplo.com
 SMART_FINANCE_PASSWORD=tu_contraseña
+# O alternativamente un token JWT directo:
+# SMART_FINANCE_ACCESS_TOKEN=eyJ...
 ```
 
 ---
 
-## 🧪 Pruebas y Validación Visual (MCP Inspector & Herramientas de Test)
+## 🧪 Pruebas y Validación Visual (MCP Inspector)
 
-Para probar el servidor de forma interactiva y visual sin necesidad de abrir Claude Desktop o Antigravity, dispones de dos herramientas estándar:
-
-### Opción A: MCP Inspector Oficial (Interfaz Web Interactiva)
-Anthropic y el equipo de MCP proporcionan el **MCP Inspector**, una herramienta gráfica que levanta un panel en tu navegador para ver las herramientas, rellenar formularios y probar la ejecución en tiempo real:
-
-1. Asegúrate de tener Node.js instalado (`npx`).
-2. Con tu entorno virtual activo y desde la carpeta `mcp_server`:
-   ```bash
-   npx @modelcontextprotocol/inspector .venv/bin/python main.py
-   ```
-   *(O indicando la ruta absoluta si ejecutas desde fuera)*:
-   ```bash
-   npx @modelcontextprotocol/inspector /home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server/.venv/bin/python /home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server/main.py
-   ```
-3. Se abrirá automáticamente una interfaz web (habitualmente en `http://localhost:5173` o el puerto mostrado en terminal).
-4. **¿Qué puedes hacer en el Inspector?**
-   * **Pestaña "Tools":** Verás el listado de todas las herramientas (`create_transaction`, `compare_months`, etc.) con sus esquemas JSON generados.
-   * **Ejecución Interactiva:** Rellena campos como `amount: 25.50` y `description: "Prueba Inspector"` y haz clic en **Run Tool** para ver la respuesta real devuelta por la API.
-   * **Inspección de Mensajes JSON-RPC:** Permite verificar la traza exacta de comunicación entre el cliente y el servidor.
-
----
-
-### Opción B: CLI de Desarrollo FastMCP (`mcp dev`)
-El paquete `mcp` incluye comandos CLI integrados:
 ```bash
-source .venv/bin/activate
-mcp dev main.py
+cd mcp_server
+npx @modelcontextprotocol/inspector .venv/bin/python main.py
 ```
-Este comando enlaza automáticamente tu servidor con el inspector en modo desarrollo y recarga en caliente los cambios de código.
 
 ---
 
@@ -108,10 +114,13 @@ Este comando enlaza automáticamente tu servidor con el inspector en modo desarr
 ### Antigravity IDE (`mcp_config.json`)
 ```json
 {
-  "smart-finance": {
-    "command": "/home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server/.venv/bin/python",
-    "args": ["main.py"],
-    "cwd": "/home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server"
+  "mcpServers": {
+    "smart-finance": {
+      "command": "/home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server/.venv/bin/python",
+      "args": [
+        "/home/usuario/Documentos/projects/GestorFinanzas/smart-finance-agent/mcp_server/main.py"
+      ]
+    }
   }
 }
 ```

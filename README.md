@@ -157,7 +157,7 @@ In separate terminal windows:
 
 ## 🤖 AI Agent Integration (MCP Server)
 
-Smart Finance Agent includes a dedicated **Model Context Protocol (MCP)** server located in [`mcp_server/`](mcp_server/). It enables AI clients (such as **Claude Desktop**, **Antigravity IDE**, and **Cursor**) to query and manage personal finances through natural language tools (creating transactions, checking balances, comparing months, monitoring budgets, and spotting anomalies) without exposing the database directly.
+Smart Finance Agent includes a dedicated **Model Context Protocol (MCP)** server located in [`mcp_server/`](mcp_server/). It enables AI clients (such as **Claude Desktop**, **Antigravity IDE**, and **Cursor**) to query and manage personal finances and investments through 27 natural-language tools (creating/editing/deleting transactions, transferring funds, adjusting account balances, managing DCA investment positions, comparing months, monitoring budgets, and spotting anomalies) via the REST API without touching PostgreSQL directly.
 
 ### Quick Start:
 ```bash
