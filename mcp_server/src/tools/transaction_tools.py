@@ -2,6 +2,7 @@ from typing import Optional
 from mcp.server.fastmcp import FastMCP
 from src.models.transaction import (
     CreateTransactionInput,
+    UpdateTransactionInput,
     ListTransactionsInput,
     ConfirmPendingTransactionInput,
 )
@@ -176,3 +177,54 @@ def register(mcp: FastMCP) -> None:
             return await transaction_service.discard_pending_transaction(transaction_id)
         except Exception as e:
             return f"Error al descartar borrador pendiente: {str(e)}"
+
+    @mcp.tool(
+        name="update_transaction",
+        description="Modifica un gasto o ingreso existente (importe, concepto, categoría, cuenta, tipo o fecha) recalculando automáticamente los saldos afectados.",
+    )
+    async def update_transaction(
+        transaction_id: str,
+        amount: Optional[float] = None,
+        description: Optional[str] = None,
+        is_income: Optional[bool] = None,
+        category_name: Optional[str] = None,
+        account_name: Optional[str] = None,
+        date: Optional[str] = None,
+    ) -> str:
+        """Args:
+            transaction_id: UUID de la transacción (obtenible con list_transactions).
+            amount: Nuevo importe positivo en euros.
+            description: Nuevo concepto o descripción.
+            is_income: True para ingreso, False para gasto.
+            category_name: Nuevo nombre de categoría.
+            account_name: Nuevo nombre de cuenta bancaria.
+            date: Nueva fecha en formato YYYY-MM-DD.
+        """
+        try:
+            res = await transaction_service.update_transaction(
+                UpdateTransactionInput(
+                    transaction_id=transaction_id,
+                    amount=amount,
+                    description=description,
+                    is_income=is_income,
+                    category_name=category_name,
+                    account_name=account_name,
+                    date=date,
+                )
+            )
+            return res["message"]
+        except Exception as e:
+            return f"Error al actualizar transacción: {str(e)}"
+
+    @mcp.tool(
+        name="delete_transaction",
+        description="Elimina un gasto o ingreso existente y revierte automáticamente su impacto en el saldo de la cuenta.",
+    )
+    async def delete_transaction(transaction_id: str) -> str:
+        """Args:
+            transaction_id: UUID de la transacción a eliminar (obtenible con list_transactions).
+        """
+        try:
+            return await transaction_service.delete_transaction(transaction_id)
+        except Exception as e:
+            return f"Error al eliminar transacción: {str(e)}"

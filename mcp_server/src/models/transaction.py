@@ -11,6 +11,16 @@ class CreateTransactionInput(BaseModel):
     date: Optional[str] = Field(None, description="Fecha de la transacción en formato YYYY-MM-DD (por defecto hoy)")
 
 
+class UpdateTransactionInput(BaseModel):
+    transaction_id: str = Field(..., min_length=1, description="UUID de la transacción a modificar")
+    amount: Optional[float] = Field(None, gt=0, description="Nuevo importe positivo en euros")
+    description: Optional[str] = Field(None, min_length=1, description="Nuevo concepto o descripción")
+    is_income: Optional[bool] = Field(None, description="Cambiar a ingreso (True) o gasto (False)")
+    category_name: Optional[str] = Field(None, description="Nuevo nombre de categoría")
+    account_name: Optional[str] = Field(None, description="Nuevo nombre de cuenta bancaria")
+    date: Optional[str] = Field(None, description="Nueva fecha en formato YYYY-MM-DD")
+
+
 class ListTransactionsInput(BaseModel):
     limit: int = Field(20, ge=1, le=100, description="Número máximo de transacciones a recuperar")
     search: Optional[str] = Field(None, description="Texto libre a buscar en la descripción")

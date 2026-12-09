@@ -5,6 +5,7 @@ from src.services.account_service import account_service
 from src.services.category_service import category_service
 from src.models.transaction import (
     CreateTransactionInput,
+    UpdateTransactionInput,
     ListTransactionsInput,
     ConfirmPendingTransactionInput,
     TransactionDTO,
@@ -265,6 +266,54 @@ class TransactionService:
         """Discards a pending draft from the Redis inbox."""
         await http_client.delete(f"/transactions/pending/{transaction_id}")
         return f"Borrador pendiente '{transaction_id}' descartado correctamente."
+
+    async def update_transaction(self, input_data: UpdateTransactionInput) -> Dict[str, Any]:
+        """Updates an existing INCOME or EXPENSE transaction and recalculates account balances."""
+        payload: Dict[str, Any] = {}
+
+        if input_data.amount is not None:
+            payload["amount"] = float(input_data.amount)
+        if input_data.description is not None:
+            payload["description"] = input_data.description.strip()
+        if input_data.is_income is not None:
+            payload["type"] = "INCOME" if input_data.is_income else "EXPENSE"
+        if input_data.date is not None:
+            payload["transaction_date"] = self._parse_iso_date(input_data.date)
+
+        if input_data.account_name is not None:
+            acc = await account_service.require_account_by_name(input_data.account_name)
+            payload["account_id"] = acc.id
+
+        if input_data.category_name is not None:
+            cat = await category_service.find_category_by_name(input_data.category_name)
+            if not cat:
+                all_cats = await category_service.list_categories()
+                available = ", ".join(f"'{c.name}'" for c in all_cats)
+                raise ValueError(
+                    f"No se encontró la categoría '{input_data.category_name}'. Categorías disponibles: {available}"
+                )
+            payload["category_id"] = cat.id
+
+        if not payload:
+            raise ValueError("Debes proporcionar al menos un campo para actualizar la transacción.")
+
+        updated = await http_client.put(f"/transactions/{input_data.transaction_id}", json_data=payload)
+        abs_amt = abs(float(updated.get("amount", 0.0)))
+        return {
+            "success": True,
+            "message": (
+                f"Transacción {updated.get('id')} actualizada correctamente y saldo recalculado: "
+                f"({updated.get('type')}) {abs_amt:.2f}€ - '{updated.get('description')}' "
+                f"[{str(updated.get('transaction_date', ''))[:10]}]."
+            ),
+        }
+
+    async def delete_transaction(self, transaction_id: str) -> str:
+        """Deletes an existing INCOME or EXPENSE transaction and reverts its balance effect."""
+        await http_client.delete(f"/transactions/{transaction_id}")
+        return (
+            f"Transacción '{transaction_id}' eliminada correctamente y saldo de la cuenta revertido."
+        )
 
 
 transaction_service = TransactionService()
