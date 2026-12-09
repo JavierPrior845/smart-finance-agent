@@ -341,3 +341,4 @@ class InvestmentService:
 
 
 investment_service = InvestmentService()
+

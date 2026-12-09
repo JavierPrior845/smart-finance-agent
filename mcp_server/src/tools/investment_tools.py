@@ -235,3 +235,4 @@ def register(mcp: FastMCP) -> None:
             return await investment_service.sync_snapshots()
         except Exception as e:
             return f"Error al sincronizar inversiones: {str(e)}"
+

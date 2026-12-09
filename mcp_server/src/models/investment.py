@@ -84,3 +84,4 @@ class SellInvestmentInput(BaseModel):
         description="Cuenta donde ingresar el importe de la venta (ej. 'Bitvavo', 'Revolut', 'Cuenta Principal')",
     )
     notes: Optional[str] = Field(None, description="Nota opcional de la venta")
+
