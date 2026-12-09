@@ -7,12 +7,13 @@ from src.models.transaction import (
 )
 from src.services.transaction_service import transaction_service
 
+
 def register(mcp: FastMCP) -> None:
     """Registers transaction tools into FastMCP server."""
 
     @mcp.tool(
         name="create_transaction",
-        description="Registra un nuevo gasto o ingreso en el gestor de finanzas. Permite indicar nombres amigables de categoría y cuenta sin necesidad de conocer sus UUIDs.",
+        description="Registra un nuevo gasto o ingreso en el gestor de finanzas actualizando automáticamente el saldo de la cuenta y vectorizando el concepto. Acepta nombres amigables de categoría y cuenta sin necesidad de UUIDs.",
     )
     async def create_transaction(
         amount: float,
@@ -25,9 +26,9 @@ def register(mcp: FastMCP) -> None:
         """Args:
             amount: Importe monetario positivo en euros (ej. 24.50).
             description: Concepto o descripción del movimiento (ej. 'Compra Mercadona').
-            is_income: True si es un ingreso (nómina, transferencia), False si es un gasto.
-            category_name: Nombre de la categoría (ej. 'Alimentación', 'Ocio'). Si se omite, se clasifica automáticamente.
-            account_name: Nombre de la cuenta bancaria (ej. 'Cuenta Nómina', 'Revolut'). Si se omite, usa la principal.
+            is_income: True si es un ingreso (nómina, abono), False si es un gasto.
+            category_name: Nombre de la categoría (ej. 'Ocio', 'Móvil', 'Webs Freelance'). Si se omite, usa 'Otros'.
+            account_name: Nombre de la cuenta bancaria (ej. 'Cuenta Principal', 'Revolut', 'Bitvavo'). Si se omite, usa la principal.
             date: Fecha en formato YYYY-MM-DD. Si se omite, se utiliza la fecha actual.
         """
         try:
@@ -46,10 +47,13 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         name="list_transactions",
-        description="Consulta transacciones registradas con filtros opcionales por categoría, cuenta y rango de fechas.",
+        description="Consulta transacciones registradas con filtros opcionales por texto, mes/año, categoría, cuenta y rango de fechas.",
     )
     async def list_transactions(
         limit: int = 15,
+        search: Optional[str] = None,
+        month: Optional[int] = None,
+        year: Optional[int] = None,
         category_name: Optional[str] = None,
         account_name: Optional[str] = None,
         start_date: Optional[str] = None,
@@ -57,6 +61,9 @@ def register(mcp: FastMCP) -> None:
     ) -> str:
         """Args:
             limit: Número máximo de transacciones a devolver (1 a 100).
+            search: Buscar por texto en la descripción.
+            month: Filtrar por mes numérico (1 a 12).
+            year: Filtrar por año (ej. 2026).
             category_name: Filtrar por nombre de categoría.
             account_name: Filtrar por nombre de cuenta bancaria.
             start_date: Fecha inicial (YYYY-MM-DD).
@@ -65,6 +72,9 @@ def register(mcp: FastMCP) -> None:
         try:
             input_data = ListTransactionsInput(
                 limit=limit,
+                search=search,
+                month=month,
+                year=year,
                 category_name=category_name,
                 account_name=account_name,
                 start_date=start_date,
@@ -75,18 +85,33 @@ def register(mcp: FastMCP) -> None:
             if not items:
                 return "No se encontraron transacciones para los filtros indicados."
 
-            lines = [f"Se han encontrado {res['returned_count']} de {res['total']} transacciones:"]
+            lines = [f"Mostrando {res['returned_count']} transacciones (total coincidencias: {res['total']}):"]
             for t in items:
-                sign = "+" if t["type"] == "INCOME" else "-"
+                tx_type = str(t["type"]).upper()
+                abs_amt = abs(float(t["amount"]))
+                if tx_type in ("INCOME", "INVESTMENT_INFLOW"):
+                    amt_fmt = f"+{abs_amt:.2f}€"
+                elif tx_type == "TRANSFER":
+                    amt_fmt = f"↔ {abs_amt:.2f}€"
+                else:
+                    amt_fmt = f"-{abs_amt:.2f}€"
+
+                acc_info = t.get("account") or "Cuenta"
+                if tx_type == "TRANSFER" and t.get("destination_account"):
+                    acc_info = f"{acc_info} -> {t['destination_account']}"
+
+                cat_info = f" | Cat: {t['category']}" if t.get("category") else ""
                 anom = " ⚠️ [ANOMALÍA]" if t.get("is_anomalous") else ""
-                lines.append(f"- [{t['date']}] {sign}{t['amount']:.2f}€ | '{t['description']}'{anom}")
+                lines.append(
+                    f"- [{t['date']}] ({tx_type}) {amt_fmt} | '{t['description']}' | {acc_info}{cat_info}{anom} | ID: {t['id']}"
+                )
             return "\n".join(lines)
         except Exception as e:
             return f"Error al listar transacciones: {str(e)}"
 
     @mcp.tool(
         name="get_pending_transactions",
-        description="Obtiene la lista de recibos o borradores de transacciones pendientes de revisión en el Inbox.",
+        description="Obtiene la lista de recibos o borradores de transacciones pendientes de revisión en el Inbox (p. ej. enviados desde Telegram).",
     )
     async def get_pending_transactions() -> str:
         try:
@@ -99,7 +124,7 @@ def register(mcp: FastMCP) -> None:
                 sug_cat = p.suggested_category or "Sin categoría asignada"
                 sug_acc = p.suggested_account or "Sin cuenta asignada"
                 lines.append(
-                    f"- ID: {p.id} | {p.amount:.2f}€ | '{p.description}' | Sugerida: [{sug_cat}] en [{sug_acc}]"
+                    f"- ID: {p.id} | ({p.type}) {abs(p.amount):.2f}€ | '{p.description}' | Sugerida: [{sug_cat}] en [{sug_acc}]"
                 )
             return "\n".join(lines)
         except Exception as e:
@@ -113,21 +138,24 @@ def register(mcp: FastMCP) -> None:
         transaction_id: str,
         description: Optional[str] = None,
         amount: Optional[float] = None,
+        is_income: Optional[bool] = None,
         category_name: Optional[str] = None,
         account_name: Optional[str] = None,
     ) -> str:
         """Args:
             transaction_id: ID del borrador a confirmar.
             description: Ajuste opcional de la descripción.
-            amount: Ajuste opcional del importe en euros.
+            amount: Ajuste opcional del importe positivo en euros.
+            is_income: Opcional, True si es ingreso o False si es gasto.
             category_name: Nombre de la categoría definitiva.
-            account_name: Nombre de la cuenta bancaria de cargo.
+            account_name: Nombre de la cuenta bancaria de cargo/abono.
         """
         try:
             input_data = ConfirmPendingTransactionInput(
                 transaction_id=transaction_id,
                 description=description,
                 amount=amount,
+                is_income=is_income,
                 category_name=category_name,
                 account_name=account_name,
             )
@@ -135,3 +163,16 @@ def register(mcp: FastMCP) -> None:
             return res["message"]
         except Exception as e:
             return f"Error al confirmar borrador de transacción: {str(e)}"
+
+    @mcp.tool(
+        name="discard_pending_transaction",
+        description="Descarta y elimina un borrador pendiente del Inbox sin registrarlo en contabilidad.",
+    )
+    async def discard_pending_transaction(transaction_id: str) -> str:
+        """Args:
+            transaction_id: ID del borrador pendiente a descartar.
+        """
+        try:
+            return await transaction_service.discard_pending_transaction(transaction_id)
+        except Exception as e:
+            return f"Error al descartar borrador pendiente: {str(e)}"

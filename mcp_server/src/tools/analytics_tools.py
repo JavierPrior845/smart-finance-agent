@@ -2,20 +2,40 @@ from mcp.server.fastmcp import FastMCP
 from src.models.analytics import MonthlyReportInput, CompareMonthsInput
 from src.services.analytics_service import analytics_service
 
+
 def register(mcp: FastMCP) -> None:
-    """Registers analytics tools into FastMCP server."""
+    """Registers analytics and reporting tools into FastMCP server."""
+
+    @mcp.tool(
+        name="get_financial_kpis",
+        description="Consulta los KPIs globales en tiempo real del Dashboard: Patrimonio Neto (liquidez + inversiones), ingresos y gastos del mes actual y tasa de ahorro.",
+    )
+    async def get_financial_kpis() -> str:
+        try:
+            kpis = await analytics_service.get_kpis()
+            inc_trend = f" ({kpis.income_trend:+.1f}% vs mes ant.)" if kpis.income_trend is not None else ""
+            exp_trend = f" ({kpis.expenses_trend:+.1f}% vs mes ant.)" if kpis.expenses_trend is not None else ""
+            return "\n".join([
+                "=== KPIS FINANCIEROS EN TIEMPO REAL ===",
+                f"💎 Patrimonio Neto Total: {kpis.net_worth:.2f}€",
+                f"📈 Ingresos Mes Actual:   {kpis.monthly_income:.2f}€{inc_trend}",
+                f"📉 Gastos Mes Actual:     {kpis.monthly_expenses:.2f}€{exp_trend}",
+                f"🎯 Tasa de Ahorro Actual: {kpis.savings_rate:.1f}% (Objetivo: {kpis.target_savings_rate:.1f}%)",
+            ])
+        except Exception as e:
+            return f"Error al consultar KPIs globales: {str(e)}"
 
     @mcp.tool(
         name="get_monthly_report",
-        description="Genera un informe financiero mensual completo (ingresos, gastos, ahorro neto, tasa de ahorro y desglose de principales gastos).",
+        description="Genera un informe financiero ejecutivo de un mes específico con ingresos, gastos reales, capital invertido, tasa de ahorro y desglose por categorías.",
     )
     async def get_monthly_report(
         year: int,
         month: int,
     ) -> str:
         """Args:
-            year: Año a consultar (ej. 2026).
-            month: Mes numérico del 1 al 12 (ej. 8 para agosto, 9 para septiembre).
+            year: Año del informe (ej. 2026).
+            month: Mes numérico del 1 al 12 (ej. 11 para noviembre, 12 para diciembre).
         """
         try:
             input_data = MonthlyReportInput(year=year, month=month)
@@ -27,6 +47,7 @@ def register(mcp: FastMCP) -> None:
                 f"📉 Gastos Totales:    {report.total_expenses:.2f}€",
                 f"💰 Ahorro Neto:       {report.net_savings:+.2f}€",
                 f"🎯 Tasa de Ahorro:    {report.savings_rate_percentage:.1f}%",
+                f"📊 Capital Invertido: {report.total_invested:.2f}€",
                 f"⚠️ Gastos Anómalos:   {report.anomalies_count}",
                 "",
                 "Top Categorías de Gasto:",
@@ -71,9 +92,9 @@ def register(mcp: FastMCP) -> None:
 
             lines = [
                 f"=== COMPARATIVA: {comp.period1.upper()} vs {comp.period2.upper()} ===",
-                f"Ingresos:  {comp.income_period1:.2f}€ -> {comp.income_period2:.2f}€ (Variación: {comp.income_delta:+.2f}€)",
-                f"Gastos:    {comp.expenses_period1:.2f}€ -> {comp.expenses_period2:.2f}€ (Variación: {comp.expenses_delta:+.2f}€)",
-                f"Ahorro:    {comp.savings_period1:.2f}€ -> {comp.savings_period2:.2f}€ (Variación: {comp.savings_delta:+.2f}€)",
+                f"Ingresos:    {comp.income_period1:.2f}€ -> {comp.income_period2:.2f}€ (Variación: {comp.income_delta:+.2f}€)",
+                f"Gastos:      {comp.expenses_period1:.2f}€ -> {comp.expenses_period2:.2f}€ (Variación: {comp.expenses_delta:+.2f}€)",
+                f"Ahorro Neto: {comp.savings_period1:.2f}€ -> {comp.savings_period2:.2f}€ (Variación: {comp.savings_delta:+.2f}€)",
                 f"Tasa Ahorro: {comp.savings_rate_period1:.1f}% -> {comp.savings_rate_period2:.1f}%",
                 "",
                 "📈 Categorías con Mayor Incremento de Gasto:",
@@ -117,8 +138,22 @@ def register(mcp: FastMCP) -> None:
             lines = [f"Gastos anómalos detectados ({len(anomalies)}):"]
             for a in anomalies:
                 lines.append(
-                    f"- [{a.date}] {a.amount:.2f}€ | '{a.description}' | Categoría: {a.category_name} (ID: {a.transaction_id})"
+                    f"- [{a.date}] -{a.amount:.2f}€ | '{a.description}' | "
+                    f"Categoría: {a.category_name} | Cuenta: {a.account_name} (ID: {a.transaction_id})"
                 )
             return "\n".join(lines)
         except Exception as e:
             return f"Error al consultar anomalías: {str(e)}"
+
+    @mcp.tool(
+        name="dismiss_expense_anomaly",
+        description="Descarta una alerta de gasto anómalo confirmando que el gasto fue legítimo.",
+    )
+    async def dismiss_expense_anomaly(transaction_id: str) -> str:
+        """Args:
+            transaction_id: UUID de la transacción cuya alerta de anomalía se desea descartar.
+        """
+        try:
+            return await analytics_service.dismiss_anomaly(transaction_id)
+        except Exception as e:
+            return f"Error al descartar anomalía: {str(e)}"
