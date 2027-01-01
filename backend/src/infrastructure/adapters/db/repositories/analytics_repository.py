@@ -21,7 +21,7 @@ class AnalyticsRepository:
         # 1. Total Liquid Net Worth (Sum of all account balances)
         stmt_nw = select(func.sum(AccountORM.current_balance))
         result_nw = await self.session.execute(stmt_nw)
-        liquid_net_worth = result_nw.scalar_one_or_none() or 0.0
+        liquid_net_worth = float(result_nw.scalar_one_or_none() or 0.0)
 
         # 1.1 Total Investments Value (Latest snapshot of OPEN investments, or invested_amount fallback)
         active_assets = (await self.session.execute(
@@ -52,7 +52,7 @@ class AnalyticsRepository:
             )
         )
         result_income = await self.session.execute(stmt_income)
-        monthly_income = result_income.scalar_one_or_none() or 0.0
+        monthly_income = float(result_income.scalar_one_or_none() or 0.0)
 
         # 3. Monthly Expenses
         stmt_expenses = select(func.sum(TransactionORM.amount)).where(
@@ -62,7 +62,7 @@ class AnalyticsRepository:
             )
         )
         result_expenses = await self.session.execute(stmt_expenses)
-        monthly_expenses = abs(result_expenses.scalar_one_or_none() or 0.0)
+        monthly_expenses = abs(float(result_expenses.scalar_one_or_none() or 0.0))
 
         # 4. Savings Rate
         savings_rate = 0.0
@@ -82,7 +82,7 @@ class AnalyticsRepository:
                 TransactionORM.transaction_date < start_of_month
             )
         )
-        prev_income = (await self.session.execute(stmt_prev_inc)).scalar_one_or_none() or 0.0
+        prev_income = float((await self.session.execute(stmt_prev_inc)).scalar_one_or_none() or 0.0)
         
         # 6. Previous Monthly Expenses
         stmt_prev_exp = select(func.sum(TransactionORM.amount)).where(
@@ -92,7 +92,7 @@ class AnalyticsRepository:
                 TransactionORM.transaction_date < start_of_month
             )
         )
-        prev_expenses = abs((await self.session.execute(stmt_prev_exp)).scalar_one_or_none() or 0.0)
+        prev_expenses = abs(float((await self.session.execute(stmt_prev_exp)).scalar_one_or_none() or 0.0))
 
         # 7. Calculate Trends
         income_trend = None
